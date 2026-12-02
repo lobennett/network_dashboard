@@ -78,3 +78,27 @@ it('shows one stage sentence and review needs, with inputs and outputs collapsed
  const button=Array.from(panel.querySelectorAll('button')).find(b=>b.textContent==='Scan decisions')!;
  button.click();expect(open).toHaveBeenCalledWith(record.supporting_files[0]);
 });
+
+it('offers derivative choices and reports selection changes',()=>{
+ const choices=[{source_project:'derivatives/fMRIPrep-v2',active:true},{source_project:'derivatives/fMRIPrep-v3',active:false}];
+ const change=vi.fn();
+ const panel=stageReport(data,'fmriprep',{...emptyStageRecord,stage:'fmriprep',derivatives:choices,derivative:choices[0],in_derivative:true},vi.fn(),change);
+ const select=panel.querySelector('select')!;
+ expect(select.getAttribute('aria-label')).toBe('fMRIPrep derivative');
+ expect(select.value).toBe(choices[0].source_project);
+ select.value=choices[1].source_project;select.dispatchEvent(new Event('change'));
+ expect(change).toHaveBeenCalledWith(choices[1].source_project);
+});
+
+it('states when a subject is outside the derivative instead of showing campaign progress',()=>{
+ const panel=stageReport(data,'registration',{...emptyStageRecord,stage:'registration',derivative:{source_project:'derivatives/discovery',active:false},in_derivative:false},vi.fn());
+ expect(panel.textContent).toContain('not in this derivative');
+ expect(panel.textContent).not.toContain('Waiting for fMRIPrep');
+ expect(panel.querySelector('.stage-approvals')).toBeNull();
+});
+
+it('marks an unverified registration ribbon before opening its overlays',()=>{
+ const panel=stageReport(data,'registration',{...emptyStageRecord,stage:'registration',derivative:{source_project:'derivatives/discovery',active:false,reconstruction_verified:false},in_derivative:true},vi.fn());
+ expect(panel.querySelector('[role="alert"]')?.textContent).toContain('not verified');
+ expect(panel.textContent).not.toContain('Waiting for fMRIPrep');
+});

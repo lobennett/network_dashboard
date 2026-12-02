@@ -268,3 +268,27 @@ it('does not flash overview while navigating to a subject review',async()=>{
  expect(document.querySelector('#overview-page')?.hasAttribute('hidden')).toBe(true);
  release(value);await vi.waitFor(()=>expect(document.querySelector('.review-modes button')).not.toBeNull());
 });
+
+it('keeps the derivative choice across fMRIPrep and registration viewer requests',async()=>{
+ history.replaceState(null,'','/?stage=registration&subject=s03');
+ responses(()=>Promise.resolve([]));
+ const original=vi.mocked(get).getMockImplementation()!;
+ const choices=[{source_project:'derivatives/fMRIPrep-v2',active:true},{source_project:'derivatives/fMRIPrep-v3',active:false}];
+ vi.mocked(get).mockImplementation((path:string)=>{
+  if(path.includes('/stages/')){
+   const selected=path.includes('derivative=')?choices[1]:choices[0];
+   return Promise.resolve({stage:'registration',subject:'s03',snapshot_kind:'recorded_stage_evidence',inputs:[],outputs:[],processing:[],findings:[],decisions:[],milestones:[],derivatives:choices,derivative:selected,in_derivative:true}) as never;
+  }
+  if(path.startsWith('artifacts?'))return Promise.resolve([]) as never;
+  return original(path);
+ });
+ await import('./main');
+ const picker=()=>document.querySelector<HTMLSelectElement>('select[aria-label="fMRIPrep derivative"]')!;
+ await vi.waitFor(()=>expect(picker()).not.toBeNull());
+ picker().value=choices[1].source_project;picker().dispatchEvent(new Event('change'));
+ await vi.waitFor(()=>expect(get).toHaveBeenCalledWith(expect.stringContaining('/stages/registration?derivative=derivatives%2FfMRIPrep-v3')));
+ await vi.waitFor(()=>expect(get).toHaveBeenCalledWith(expect.stringMatching(/artifacts\?.*derivative=derivatives%2FfMRIPrep-v3.*stage=registration/)));
+ const stage=document.querySelector<HTMLSelectElement>('.review-controls select')!;
+ stage.value='fmriprep';stage.dispatchEvent(new Event('change'));
+ await vi.waitFor(()=>expect(get).toHaveBeenCalledWith(expect.stringContaining('/stages/fmriprep?derivative=derivatives%2FfMRIPrep-v3')));
+});

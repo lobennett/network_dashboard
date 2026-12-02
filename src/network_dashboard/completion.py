@@ -7,6 +7,7 @@ from fastapi import HTTPException
 
 from .coverage import study_coverage
 from .records import rows
+from .derivatives import campaign_findings, campaign_files
 from .reports import is_subject_report, reports_complete
 
 
@@ -57,6 +58,7 @@ def subject_completion(db, subject):
     findings = [
         f for f in rows(db, "SELECT * FROM findings") if f["entity_key"] in keys
     ]
+    findings = campaign_findings(db, findings)
     decisions = [
         d for d in rows(db, "SELECT * FROM decisions") if d["entity_key"] in keys
     ]
@@ -74,6 +76,7 @@ def subject_completion(db, subject):
         db,
         "SELECT DISTINCT a.* FROM artifact_versions a JOIN artifact_observations o ON o.artifact_id=a.id WHERE o.commit_hash IS NOT NULL AND o.availability IN ('available','unavailable')",
     )
+    files = campaign_files(db, files)
     for file in files:
         file["study_path"] = str(
             PurePosixPath(datasets.get(file["dataset_id"], ".")) / file["path"]

@@ -50,7 +50,7 @@ export class ScanInspector {
       ),
     );
   }
-  async show(data: Subject, scan: RecordRow, stage: Stage) {
+  async show(data: Subject, scan: RecordRow, stage: Stage, derivative?:string) {
     this.clear();
     const generation = this.generation;
     const subjectOutputs = stage === "surfaces" || stage === "registration";
@@ -63,7 +63,8 @@ export class ScanInspector {
         : stage === "fmriprep"
           ? `${scanQuery}&subject=${encodeURIComponent(String(scan.subject))}&dataset_stage=fmriprep&include_subject_report=true`
           : scanQuery;
-    const boundary=`&subject=${encodeURIComponent(String(scan.subject))}`+(stage==="current"?"&current=true":`&stage=${stage}`);
+    const derivativeQuery=derivative&&["fmriprep","registration"].includes(stage)?`&derivative=${encodeURIComponent(derivative)}`:"";
+    const boundary=derivativeQuery+`&subject=${encodeURIComponent(String(scan.subject))}`+(stage==="current"?"&current=true":`&stage=${stage}`);
     const belongsToSelection = (file: Artifact) =>
       stage !== "fmriprep" ||
       file.path.includes(scanPrefix(scan) + "_") ||
@@ -86,6 +87,7 @@ export class ScanInspector {
       ),
     );
     this.panel.replaceChildren(heading);
+    if(stage==="registration"&&data.findings.some(f=>f.finding_type==="registration-output"&&JSON.parse(String(f.evidence_json)).reconstruction_verified===false))this.panel.append(element("p","Reconstruction not verified — this ribbon may not match the fMRIPrep T1w space.","gap"));
     const m = subjectOutputs ? {} : stageMetrics(data,scan,stage);
     const summary = element("div", "", "scan-metrics");
     const metrics: RecordRow =
@@ -214,7 +216,7 @@ export class ScanInspector {
         );
         let companions: Artifact[] = [];
         if (stage === "fmriprep" && unique.some(f => /_space-T1w_.*boldref\.nii/.test(f.path))) {
-          companions = await get<Artifact[]>(`artifacts?subject=${encodeURIComponent(String(scan.subject))}&dataset_stage=fmriprep&stage=fmriprep&q=_desc-preproc_T1w.nii&limit=1000&preview=true`);
+          companions = await get<Artifact[]>(`artifacts?subject=${encodeURIComponent(String(scan.subject))}&dataset_stage=fmriprep&stage=fmriprep${derivativeQuery}&q=_desc-preproc_T1w.nii&limit=1000&preview=true`);
           if (generation !== this.generation || view !== viewGeneration) return;
         }
         const presets = viewerPresets([...available, ...companions]);
@@ -410,7 +412,7 @@ export class ScanInspector {
       this.viewer = undefined;
       await taskPreview(
         content,
-        scanQuery + (stage==="current"?"&current=true":`&subject=${encodeURIComponent(String(scan.subject))}&stage=${stage}`),
+        scanQuery + (stage==="current"?"&current=true":`&subject=${encodeURIComponent(String(scan.subject))}&stage=${stage}${derivativeQuery}`),
         () => generation === this.generation && view === viewGeneration,
       );
     };

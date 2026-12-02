@@ -222,3 +222,23 @@ def test_final_review_matches_current_campaign_and_preserves_rejection(db):
     value['decision'] = 'needs-correction'
     db.execute('UPDATE findings SET evidence_json=?', (json.dumps(value),))
     assert item(subject_completion(db,'s03'),'final-review')['status'] == 'failed'
+
+
+def test_named_derivative_checks_and_reports_do_not_change_campaign_completion(db):
+    from network_dashboard.completion import subject_completion
+
+    setup(db)
+    before = subject_completion(db, 's03')
+    source = 'derivatives/fMRIPrep-v3'
+    review = source + '+review'
+    db.execute('ALTER TABLE findings ADD COLUMN evidence_path TEXT')
+    db.execute('INSERT INTO metadata VALUES (?,?)', ('fmriprep_derivatives', json.dumps([
+        dict(source_project=source, active=False, dataset_key='shared@' + source,
+             reviews=[dict(path=review)], registrations=[])])))
+    db.execute('INSERT INTO artifacts VALUES (?,?,?)', (review, 'dataset:named-review', 'dataset'))
+    file(db, 'sub-s03.html', dataset='named-review')
+    db.execute('INSERT INTO findings VALUES (?,?,?,?)', ('scan', 'fmriprep-output-check',
+               json.dumps({'issues': ['named mismatch'], 'runs': ['named-run']}), review + '/code/network_fmri/fmriprep-evidence.json'))
+    after = subject_completion(db, 's03')
+    assert after['checks'] == before['checks']
+    assert after['status'] == before['status']

@@ -17,6 +17,7 @@ from network_dashboard.checksums import verifiable
 from network_dashboard.reports import is_subject_report
 from network_dashboard.records import connect, rows, dataset_roots, historical_only, published_location, published_availability
 from network_dashboard.stages import Stage, stage_record
+from network_dashboard.derivatives import campaign_findings, campaign_files
 
 
 def create_app(index: Path, study: Path, web: Path | None = None, *, allowed_origins: list[str] | None = None, fetcher=None, archive_fetcher=None) -> FastAPI:
@@ -127,7 +128,7 @@ def create_app(index: Path, study: Path, web: Path | None = None, *, allowed_ori
                     "attempts": rows(db, "SELECT * FROM stage_attempts WHERE scope IN (?, 'dataset') OR scope LIKE ?",
                                      ("sub-" + subject, "sub-" + subject + "/%")),
                     "decisions": rows(db, "SELECT d.* FROM decisions d JOIN entities e ON e.entity_key=d.entity_key WHERE e.subject=?", (subject,)),
-                    "findings": rows(db, "SELECT f.* FROM findings f JOIN entities e ON e.entity_key=f.entity_key WHERE e.subject=?", (subject,))}
+                    "findings": campaign_findings(db, rows(db, "SELECT f.* FROM findings f JOIN entities e ON e.entity_key=f.entity_key WHERE e.subject=?", (subject,)))}
 
     @app.get('/api/subjects/{subject}/completion')
     def completion(subject: str):
@@ -148,19 +149,20 @@ def create_app(index: Path, study: Path, web: Path | None = None, *, allowed_ori
             return trim_summary(db, study, subject, fetcher)
 
     @app.get("/api/subjects/{subject}/stages/{stage}")
-    def subject_stage(subject: str, stage: Stage):
+    def subject_stage(subject: str, stage: Stage, derivative: str | None = None):
         if not re.fullmatch(r"[A-Za-z0-9]+", subject):
             raise HTTPException(404, "Unknown subject")
         with connect(index) as db:
             if not db.execute("SELECT 1 FROM entities WHERE subject=?", (subject,)).fetchone():
                 raise HTTPException(404, "Unknown subject")
-            return stage_record(db, study, subject, stage)
+            return stage_record(db, study, subject, stage, derivative)
 
     @app.get("/api/artifacts")
     def artifacts(q: str = "", limit: int = Query(200, ge=1, le=1000), preview: bool = False,
                   subject: str | None = None,
                   dataset_stage: Literal['freesurfer', 'fmriprep', 'fmriprepviz'] | None = None,
-                  include_subject_report: bool = False, stage: Stage | None = None, current: bool = False):
+                  include_subject_report: bool = False, stage: Stage | None = None, current: bool = False,
+                  derivative: str | None = None):
         with connect(index) as db:
             if subject is not None and not re.fullmatch(r'[A-Za-z0-9]+', subject):
                 raise HTTPException(400, 'Invalid subject')
@@ -174,12 +176,14 @@ def create_app(index: Path, study: Path, web: Path | None = None, *, allowed_ori
             if subject:
                 pattern = re.compile(r'(?:^|[/_])sub-' + re.escape(subject) + r'(?:[/_.]|$)')
                 found = [item for item in found if pattern.search(item['path'])]
+            if not stage:
+                found = campaign_files(db, found)
             if current:
                 found = [item for item in found if db.execute("SELECT 1 FROM artifact_observations WHERE artifact_id=? AND commit_hash IS NOT NULL AND availability IN ('available','unavailable')", (item['id'],)).fetchone()]
             if stage:
                 if not subject:
                     raise HTTPException(400, "Stage files require a subject")
-                allowed = {f['id']: f for f in stage_record(db, study, subject, stage)['outputs']}
+                allowed = {f['id']: f for f in stage_record(db, study, subject, stage, derivative)['outputs']}
                 found = [item for item in found if item['id'] in allowed]
                 for item in found:
                     item['stage_basis'] = allowed[item['id']].get('stage_basis')

@@ -5,6 +5,7 @@ import json
 
 from fastapi import HTTPException
 from network_dashboard.records import rows
+from network_dashboard.derivatives import campaign_files
 
 
 def subject_manifest(db, subject):
@@ -54,7 +55,7 @@ def subject_manifest(db, subject):
                                'designs': 'Event files are not fitted designs. Validate the saved analysis-specific design against the matching BOLD and confounds.'},
             'scans': scans, 'decisions': decisions,
             'datasets': rows(db, "SELECT path,kind,commit_hash FROM artifacts WHERE kind='dataset' OR kind LIKE 'dataset:%'"),
-            'processing': software, 'files': files}
+            'processing': software, 'files': campaign_files(db, files)}
 
 
 def scan_tsv(manifest):

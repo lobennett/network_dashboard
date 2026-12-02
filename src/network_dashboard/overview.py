@@ -3,6 +3,7 @@ import csv
 import io
 import json
 from .records import rows
+from .derivatives import campaign_findings
 from .stages import PRODUCERS
 
 FINISH = {'source':'conversion','bids':'bids-assembled','trim':'gs-posttrim',
@@ -50,7 +51,7 @@ def study_overview(db):
     active_keys={(a['stage'],a['scope']) for a in active}
     # Current campaign jobs supersede historical jobs with the same stage/scope.
     attempts=[a for a in attempts if (a['stage'],a['scope']) not in active_keys]+active
-    findings=rows(db,'SELECT * FROM findings')
+    findings=campaign_findings(db, rows(db,'SELECT * FROM findings'))
     decisions=rows(db,'SELECT * FROM decisions')
     subjects=[]
     for subject in sorted(expected,key=lambda s:(len(s),s)):
