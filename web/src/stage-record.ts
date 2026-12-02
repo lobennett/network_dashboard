@@ -39,10 +39,9 @@ export function evidenceExplanation(type:string):string {
 }
 export function evidenceCard(row:RecordRow):HTMLElement {
  const card=element('details','','evidence-card');
- let value:RecordRow={};try{value=JSON.parse(String(row.evidence_json));}catch{}
- const explanation=row.finding_type==='registration-output'&&value.reconstruction_verified===false?'fmriprepviz overlays a ribbon whose reconstruction is not verified against this fMRIPrep derivative. It may not match the source T1w space.':evidenceExplanation(String(row.finding_type));
- card.append(element('summary',humanize(row.finding_type)),element('p',explanation));
+ card.append(element('summary',humanize(row.finding_type)),element('p',evidenceExplanation(String(row.finding_type))));
  if(row.evidence_path)card.append(element('p',`Source record: ${row.evidence_path}`,'file-path'));
+ let value:RecordRow={};try{value=JSON.parse(String(row.evidence_json));}catch{}
  const raw=element('details');raw.append(element('summary','Recorded fields'),details(Object.keys(value).length?value:row));card.append(raw);return card;
 }
 function softwareText(software:unknown):string {
@@ -69,7 +68,7 @@ export function stageReport(data:Subject,stage:Stage,record:StageRecord|undefine
  if(record.in_derivative===false){panel.append(element('p',`sub-${record.subject} is not in this derivative.`,'stage-state'));return panel;}
  if(stage==='registration'&&record.derivative?.reconstruction_verified===false){const warning=element('p','Reconstruction not verified: this ribbon is not proven to be the reconstruction fMRIPrep used and may not match its T1w space.','gap');warning.setAttribute('role','alert');panel.append(warning);}
  if(record.reference){const reference=element('aside','','stage-reference');reference.append(element('strong',record.reference.label),element('p','These completed outputs come from the pilot study. The full-sample campaign status and review decisions remain separate.'),element('small',`Source study commit: ${record.reference.study_commit}`));panel.append(reference);}
- const notStarted=!record.derivative&&!record.reference&&!record.outputs.length&&['fmriprep','registration'].includes(stage)&&!data.attempts.some(a=>a.stage==='fmriprep'&&['complete','success'].includes(String(a.state)));
+ const notStarted=!(record.derivative&&!record.derivative.active)&&!record.reference&&!record.outputs.length&&['fmriprep','registration'].includes(stage)&&!data.attempts.some(a=>a.stage==='fmriprep'&&['complete','success'].includes(String(a.state)));
  if(notStarted)panel.append(element('p',stage==='registration'?'Waiting for fMRIPrep — registration reports will appear after preprocessing completes.':'Not started — this campaign has no fMRIPrep results yet.','stage-state'));
  const pending=record.findings.filter(f=>{try{const r=JSON.parse(String(f.evidence_json));return r.approval_required==='yes'&&r.approved!=='yes';}catch{return false;}}).length;
  const quick=element('div','','stage-check-summary');quick.append(element('span',`${record.inputs.length} linked input versions`),element('span',`${record.outputs.length} output versions`),element('span',['review','surfaces','registration'].includes(stage)?pending?`${pending} needs approval`:record.findings.length||record.decisions.length?'See recorded review decisions':'Approval unrecorded':`${record.findings.length} findings`));panel.append(quick);

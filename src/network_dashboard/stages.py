@@ -187,7 +187,7 @@ def stage_record(db, study, subject, stage, derivative=None):
     # Never select a named run implicitly when the campaign has no review yet.
     record['derivatives'] = entries
     record['derivative'] = selected
-    if selected is None:
+    if selected is None or selected['active']:
         record['findings'] = campaign_findings(db, record['findings'])
         record['outputs'] = campaign_files(db, record['outputs'])
         return record
@@ -208,24 +208,23 @@ def stage_record(db, study, subject, stage, derivative=None):
         "SELECT artifact_id FROM artifact_observations WHERE availability IN ('available','unavailable') "
         "AND (commit_hash IS NOT NULL OR artifact_id IN "
         "(SELECT id FROM artifact_versions WHERE dataset_id=?))",
-        (selected['dataset_key'] if not selected['active'] else None,))}
+        (selected['dataset_key'],))}
     outputs = {file['id']: file for file in record['outputs'] if file['dataset_id'] in keys}
     for file in files:
         if file['dataset_id'] in keys and file['id'] in current_ids and pattern.search(file['path']):
             outputs.setdefault(file['id'], {**file, 'stage_basis': 'current_stage_dataset'})
     record['outputs'] = list(outputs.values())
     record['reference'] = None
-    if not selected['active']:
-        purposes = {'fmriprep-evidence.json': 'fMRIPrep output checks',
-                    'registration-qc.json': 'Registration provenance',
-                    'source-manifest.json': 'Source manifest'}
-        record['supporting_files'] = [
-            {**file, 'purpose': purposes[file['path'].split('/')[-1]],
-             'stage_basis': 'current_supporting_record'}
-            for file in files if file['dataset_id'] in keys and file['id'] in current_ids
-            and file['path'].split('/')[-1] in purposes]
-        for field in ('inputs', 'processing', 'milestones', 'decisions'):
-            record[field] = []
+    purposes = {'fmriprep-evidence.json': 'fMRIPrep output checks',
+                'registration-qc.json': 'Registration provenance',
+                'source-manifest.json': 'Source manifest'}
+    record['supporting_files'] = [
+        {**file, 'purpose': purposes[file['path'].split('/')[-1]],
+         'stage_basis': 'current_supporting_record'}
+        for file in files if file['dataset_id'] in keys and file['id'] in current_ids
+        and file['path'].split('/')[-1] in purposes]
+    for field in ('inputs', 'processing', 'milestones', 'decisions'):
+        record[field] = []
     if not record['in_derivative']:
         for field in ('inputs', 'outputs', 'findings', 'supporting_files', 'processing', 'milestones', 'decisions'):
             record[field] = []

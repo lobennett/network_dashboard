@@ -87,7 +87,6 @@ export class ScanInspector {
       ),
     );
     this.panel.replaceChildren(heading);
-    if(stage==="registration"&&data.findings.some(f=>f.finding_type==="registration-output"&&JSON.parse(String(f.evidence_json)).reconstruction_verified===false))this.panel.append(element("p","Reconstruction not verified — this ribbon may not match the fMRIPrep T1w space.","gap"));
     const m = subjectOutputs ? {} : stageMetrics(data,scan,stage);
     const summary = element("div", "", "scan-metrics");
     const metrics: RecordRow =

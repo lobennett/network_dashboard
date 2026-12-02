@@ -108,3 +108,16 @@ def test_named_findings_do_not_satisfy_campaign_overview(study, derivatives):
         db.execute("DELETE FROM stage_attempts")
         db.executemany('INSERT INTO stage_attempts VALUES (?,?,?)', [('fmriprep-complete', 'sub-s03', 'success'), ('fmriprepviz', 'sub-s03', 'success')])
     assert c.get('/api/overview').json()['subjects'][0]['status'] == 'Incomplete'
+
+
+def test_active_default_keeps_campaign_record(study, derivatives):
+    c = client(study)
+    with sqlite3.connect(study[1]) as db:
+        db.execute('INSERT INTO findings VALUES (?,?,?,?)', ('scan', 'final-output-review', '{}',
+                                                            'code/network_fmri/output_review/sub-s03.json'))
+    value = c.get('/api/subjects/s03/stages/registration').json()
+    assert 'final-output-review' in {f['finding_type'] for f in value['findings']}
+    assert 'in_derivative' not in value
+    pending = c.get('/api/subjects/s04/stages/fmriprep').json()
+    assert pending['derivative']['active'] is True
+    assert 'in_derivative' not in pending
