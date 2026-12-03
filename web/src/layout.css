@@ -534,3 +534,6 @@ header {
   .workspace > aside #subjects { overflow-y: auto; min-height: 0; flex: 1; }
   .workspace > aside .aside-note { margin-top: 16px; }
 }
+
+.derivative-picker { display:flex; flex-direction:column; align-items:flex-start; gap:6px; margin:12px 0; }
+.derivative-picker select { max-width:100%; min-width:0; }

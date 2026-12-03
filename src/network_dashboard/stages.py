@@ -27,7 +27,7 @@ FINDINGS = {
 }
 
 
-def stage_record(db, study, subject, stage):
+def _campaign_stage_record(db, study, subject, stage):
     """Separate exact transformations from current files owned by this stage."""
     processing = []
     for row in rows(db, 'SELECT evidence_json FROM processing_attempts'):
@@ -168,3 +168,64 @@ def stage_supporting_files(files, current_ids, roots, study, subject, stage):
         if belongs:
             result.append({**file,'purpose':purpose,'stage_basis':'current_supporting_record'})
     return sorted(result,key=lambda f:(f['purpose'],f['path']))
+
+
+def stage_record(db, study, subject, stage, derivative=None):
+    """Select review evidence without changing the campaign or its decisions."""
+    from fastapi import HTTPException
+    from .derivatives import derivatives, finding_belongs, campaign_findings, campaign_files
+    entries = derivatives(db) if stage in ('fmriprep', 'registration') else []
+    if derivative is not None and not any(e['source_project'] == derivative for e in entries):
+        raise HTTPException(400, 'Unknown fMRIPrep derivative')
+    record = _campaign_stage_record(db, study, subject, stage)
+    if not entries:
+        return record
+    if derivative:
+        selected = next(entry for entry in entries if entry['source_project'] == derivative)
+    else:
+        selected = next((entry for entry in entries if entry['active']), None)
+    # Never select a named run implicitly when the campaign has no review yet.
+    record['derivatives'] = entries
+    record['derivative'] = selected
+    if selected is None or selected['active']:
+        record['findings'] = campaign_findings(db, record['findings'])
+        record['outputs'] = campaign_files(db, record['outputs'])
+        return record
+    findings = rows(db, 'SELECT f.* FROM findings f JOIN entities e USING(entity_key) WHERE e.subject=?', (subject,))
+    own = [f for f in findings if finding_belongs(f, selected)]
+    record['in_derivative'] = bool(own)
+    record['findings'] = [f for f in own if f['finding_type'] in FINDINGS[stage]]
+    roots = dataset_roots(db, study)
+    paths = {r['path'] for r in selected['reviews' if stage == 'fmriprep' else 'registrations']}
+    keys = {key for key, root in roots.items() if str(root.relative_to(study)) in paths}
+    if stage == 'fmriprep' and selected['dataset_key'] is not None:
+        keys.add(selected['dataset_key'])
+    pattern = re.compile(r'(?:^|[/_])sub-' + re.escape(subject) + r'(?:[/_.]|$)')
+    # Plain sources are manifest-inventoried without a Git observation commit.
+    # The connector still verifies their indexed checksums before serving bytes.
+    files = rows(db, 'SELECT * FROM artifact_versions')
+    current_ids = {row[0] for row in db.execute(
+        "SELECT artifact_id FROM artifact_observations WHERE availability IN ('available','unavailable') "
+        "AND (commit_hash IS NOT NULL OR artifact_id IN "
+        "(SELECT id FROM artifact_versions WHERE dataset_id=?))",
+        (selected['dataset_key'],))}
+    outputs = {file['id']: file for file in record['outputs'] if file['dataset_id'] in keys}
+    for file in files:
+        if file['dataset_id'] in keys and file['id'] in current_ids and pattern.search(file['path']):
+            outputs.setdefault(file['id'], {**file, 'stage_basis': 'current_stage_dataset'})
+    record['outputs'] = list(outputs.values())
+    record['reference'] = None
+    purposes = {'fmriprep-evidence.json': 'fMRIPrep output checks',
+                'registration-qc.json': 'Registration provenance',
+                'source-manifest.json': 'Source manifest'}
+    record['supporting_files'] = [
+        {**file, 'purpose': purposes[file['path'].split('/')[-1]],
+         'stage_basis': 'current_supporting_record'}
+        for file in files if file['dataset_id'] in keys and file['id'] in current_ids
+        and file['path'].split('/')[-1] in purposes]
+    for field in ('inputs', 'processing', 'milestones', 'decisions'):
+        record[field] = []
+    if not record['in_derivative']:
+        for field in ('inputs', 'outputs', 'findings', 'supporting_files', 'processing', 'milestones', 'decisions'):
+            record[field] = []
+    return record

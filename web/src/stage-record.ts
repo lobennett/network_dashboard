@@ -4,7 +4,8 @@ import { stages, reviewMetrics, humanize, type Stage, type Subject } from './pip
 import { acquisitionRecords } from './flywheel';
 import { scanPrefix } from './scans';
 export type StageFile = {id:string;path:string;dataset_id:string;content_id:string;stage_basis?:string};
-export type StageRecord = {stage:string;subject:string;processing:RecordRow[];inputs:StageFile[];outputs:StageFile[];findings:RecordRow[];decisions:RecordRow[];milestones:RecordRow[];snapshot_kind:string;note:string;reference?:{label:string;study_commit:string;source_study?:string};supporting_files?:(StageFile & {purpose:string})[]};
+export type Derivative = {source_project:string;active:boolean;reconstruction_verified?:boolean|null};
+export type StageRecord = {stage:string;subject:string;derivatives?:Derivative[];derivative?:Derivative|null;in_derivative?:boolean;processing:RecordRow[];inputs:StageFile[];outputs:StageFile[];findings:RecordRow[];decisions:RecordRow[];milestones:RecordRow[];snapshot_kind:string;note:string;reference?:{label:string;study_commit:string;source_study?:string};supporting_files?:(StageFile & {purpose:string})[]};
 export const stageMethods: Record<Stage,{tools:string;inputs:string;outputs:string;change:string}> = {
  source:{tools:'network_fw2bids · Flywheel API',inputs:'Flywheel acquisitions: DICOM archives and GE P-files.',outputs:'Selection records with acquisition IDs and reasons.',change:'Select supported acquisitions; skip qa-reject scans and unsupported acquisition types before download.'},
  bids:{tools:'network_fw2bids · dcm2niix · CNI spiral-recon · PyDeface',inputs:'Selected DICOMs; existing CNI fieldmap/magnitude reconstructions.',outputs:'BIDS NIfTI/JSON files and conversion/defacing receipts.',change:'Convert DICOMs, import CNI fieldmap/magnitude pairs, and deface anatomy before storage.'},
@@ -47,7 +48,7 @@ function softwareText(software:unknown):string {
  if(!software||typeof software!=='object')return 'Executed software version unrecorded';
  return Object.entries(software).map(([key,value])=>`${humanize(key)}: ${typeof value==='object'?JSON.stringify(value):value??'unrecorded'}`).join(' · ');
 }
-export function stageReport(data:Subject,stage:Stage,record:StageRecord|undefined,open:(file:StageFile,trace?:boolean)=>void):HTMLElement {
+export function stageReport(data:Subject,stage:Stage,record:StageRecord|undefined,open:(file:StageFile,trace?:boolean)=>void,chooseDerivative?:(path:string)=>void):HTMLElement {
  const panel=element('section','','stage-report'), method=stageMethods[stage];
  if(stage==='current'){panel.hidden=true;return panel;}
  // Heading plus one sentence; the full method description stays in the collapsed details.
@@ -58,8 +59,16 @@ export function stageReport(data:Subject,stage:Stage,record:StageRecord|undefine
  const supporting=element('details','','stage-supporting');supporting.append(element('summary','Method, versions and provenance'),io);panel.append(overview);
  if(record){const download=element('button','Download stage record (JSON)','text-button');download.onclick=()=>{const url=URL.createObjectURL(new Blob([JSON.stringify(record,null,2)],{type:'application/json'}));const link=element('a');link.href=url;link.download=`sub-${record.subject}_${stage}_record.json`;link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};supporting.append(download);}
  if(!record){panel.append(element('p','Loading recorded stage evidence…','muted'));return panel;}
+ if(record.derivatives?.length){
+  const label=element('label','fMRIPrep derivative ','derivative-picker'),select=element('select');select.setAttribute('aria-label','fMRIPrep derivative');
+  if(!record.derivative){const option=element('option','Active campaign');option.value='';select.append(option);}
+  for(const entry of record.derivatives){const option=element('option',`${entry.source_project.split('/').pop()}${entry.active?' (active campaign)':''}`);option.value=entry.source_project;select.append(option);}
+  select.value=record.derivative?.source_project??'';select.onchange=()=>chooseDerivative?.(select.value);label.append(select);panel.append(label);
+ }
+ if(record.in_derivative===false){panel.append(element('p',`sub-${record.subject} is not in this derivative.`,'stage-state'));return panel;}
+ if(stage==='registration'&&record.derivative?.reconstruction_verified===false){const warning=element('p','Reconstruction not verified: this ribbon is not proven to be the reconstruction fMRIPrep used and may not match its T1w space.','gap');warning.setAttribute('role','alert');panel.append(warning);}
  if(record.reference){const reference=element('aside','','stage-reference');reference.append(element('strong',record.reference.label),element('p','These completed outputs come from the pilot study. The full-sample campaign status and review decisions remain separate.'),element('small',`Source study commit: ${record.reference.study_commit}`));panel.append(reference);}
- const notStarted=!record.reference&&!record.outputs.length&&['fmriprep','registration'].includes(stage)&&!data.attempts.some(a=>a.stage==='fmriprep'&&['complete','success'].includes(String(a.state)));
+ const notStarted=!(record.derivative&&!record.derivative.active)&&!record.reference&&!record.outputs.length&&['fmriprep','registration'].includes(stage)&&!data.attempts.some(a=>a.stage==='fmriprep'&&['complete','success'].includes(String(a.state)));
  if(notStarted)panel.append(element('p',stage==='registration'?'Waiting for fMRIPrep — registration reports will appear after preprocessing completes.':'Not started — this campaign has no fMRIPrep results yet.','stage-state'));
  const pending=record.findings.filter(f=>{try{const r=JSON.parse(String(f.evidence_json));return r.approval_required==='yes'&&r.approved!=='yes';}catch{return false;}}).length;
  const quick=element('div','','stage-check-summary');quick.append(element('span',`${record.inputs.length} linked input versions`),element('span',`${record.outputs.length} output versions`),element('span',['review','surfaces','registration'].includes(stage)?pending?`${pending} needs approval`:record.findings.length||record.decisions.length?'See recorded review decisions':'Approval unrecorded':`${record.findings.length} findings`));panel.append(quick);

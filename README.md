@@ -23,6 +23,12 @@ No local DataLad installation is needed. See [setup](web/public/connect.html).
 file history stay beside the viewer. **Analysis exports** downloads scope-specific
 scan manifests with exclusions, input identities and dataset commits.
 
+In **Processing history**, the fMRIPrep and registration stages offer an
+**fMRIPrep derivative** choice for named runs listed in the index. The active
+campaign stays the default; named runs do not enter current files, completion,
+decisions or exports. Registration overlays whose FreeSurfer reconstruction is
+not verified are marked.
+
 For an existing local DataLad clone, use `network-dashboard --study PATH --index PATH`.
 This local-only mode opens downloaded files; `connect --ssh` fetches uncached files from Oak.
 See [sharing](docs/sharing.md) for deployment and [analysis handoff](docs/analysis-handoff.md)

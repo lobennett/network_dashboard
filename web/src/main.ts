@@ -37,6 +37,7 @@ let active: Stage = stages.some(s => s.id === initialStage) ? initialStage as St
   request = 0;
 let studyConnected=false;
 let loadingSubject: string | undefined;
+let selectedDerivative:string|undefined;
 let stageRequest=0, stageRecord:StageRecord|undefined;
 function stageData(value:Subject):Subject {
  return stageSubject(value,active,stageRecord);
@@ -56,7 +57,7 @@ function refreshScanList() {
       (scan) => {
         selectedScan = scan;
         rememberSelection();
-        void inspector.show(value, scan, active);
+        void inspector.show(value, scan, active, stageRecord?.derivative?.source_project);
         if (window.innerWidth < 1000)
           find("inspector").scrollIntoView({ block: "start" });
       },
@@ -91,6 +92,7 @@ function chooseStage(stage: Stage, preferred?:RecordRow) {
   document.querySelector(".review-workspace")!.classList.toggle("subject-outputs",subjectOutputs);
   const update=()=>{
     if(!data||current!==stageRequest)return;
+    if(stageRecord?.in_derivative===false){find("scan-list").replaceChildren();inspector.clear();document.querySelector<HTMLElement>(".review-workspace")!.hidden=true;return;}
     const scans=rawScans(stageData(data));
     if(!subjectOutputs&&stage!=="source"&&!scans.some(s=>s.entity_key===selectedScan?.entity_key)){
       if(preferred)find("notice").textContent="This scan has no recorded file versions or findings at this stage.";
@@ -99,17 +101,17 @@ function chooseStage(stage: Stage, preferred?:RecordRow) {
     rememberSelection();
     refreshScanList();
     const selection=subjectOutputs?data.entities.find(e=>e.subject):selectedScan;
-    if(selection&&stage!=="source"&&stage!=="trim"&&stage!=="b0"&&stage!=="events")void inspector.show(stageData(data),selection,stage);
+    if(selection&&stage!=="source"&&stage!=="trim"&&stage!=="b0"&&stage!=="events")void inspector.show(stageData(data),selection,stage,stageRecord?.derivative?.source_project);
     const outcomes=rawScans(stageData(data)).map(scan=>scanOutcome(stageData(data!),scan));
     find("scan-counts").textContent=["current","review"].includes(stage)?`${outcomes.filter(o=>o.pending).length} need review / ${outcomes.filter(o=>o.flagged).length} flagged`:"Stage-specific files and evidence";
   };
   if(stage==="current"){update();return;}
   const subject=String(data.entities.find(e=>e.subject)?.subject);
-  void get<StageRecord>(`subjects/${encodeURIComponent(subject)}/stages/${stage}`).then(record=>{
+  void get<StageRecord>(`subjects/${encodeURIComponent(subject)}/stages/${stage}${["fmriprep","registration"].includes(stage)&&selectedDerivative?`?derivative=${encodeURIComponent(selectedDerivative)}`:""}`).then(record=>{
     if(!data||current!==stageRequest)return;
     if(record.snapshot_kind!=="recorded_stage_evidence")throw new Error("Stage records require connector 0.7.0 or newer.");
     stageRecord=record;
-    find("stage-detail").replaceChildren(stageReport(data,stage,record,openStageFile));
+    find("stage-detail").replaceChildren(stageReport(data,stage,record,openStageFile,path=>{selectedDerivative=path||undefined;chooseStage(stage);}));
     if(stage==="source")find("source-content").append(flywheelInventory(stageData(data),prefix=>{
       const scan=scanForDestination(rawScans(data!),prefix);
       if(scan){chooseStage("bids",scan);}

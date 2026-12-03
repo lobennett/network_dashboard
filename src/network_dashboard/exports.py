@@ -6,6 +6,7 @@ import re
 from collections import defaultdict
 
 from .records import rows, published_availability
+from .derivatives import campaign_files
 
 SCOPES = {'preprocessing', 'task_first_level', 'timeseries'}
 EXCLUDED = {'drop', 'exclude', 'reject'}
@@ -39,10 +40,10 @@ def _role(path):
 def _inputs(db):
     files = defaultdict(list)
     known_raw = set()
-    for row in rows(db, 'SELECT path FROM artifact_versions'):
+    for row in campaign_files(db, rows(db, 'SELECT * FROM artifact_versions')):
         if _role(row['path']) == 'raw_bold':
             known_raw.add(_path_key(row['path']))
-    for row in rows(db, "SELECT DISTINCT a.*,o.commit_hash,o.availability FROM artifact_versions a JOIN artifact_observations o ON a.id=o.artifact_id WHERE o.commit_hash IS NOT NULL AND o.availability IN ('available','unavailable')"):
+    for row in campaign_files(db, rows(db, "SELECT DISTINCT a.*,o.commit_hash,o.availability FROM artifact_versions a JOIN artifact_observations o ON a.id=o.artifact_id WHERE o.commit_hash IS NOT NULL AND o.availability IN ('available','unavailable')")):
         role = _role(row['path'])
         if role:
             row['availability'] = published_availability(db, row['id']) or row['availability']
@@ -51,7 +52,11 @@ def _inputs(db):
             item['derivative_set'] = f"{row['dataset_id']}@{row['commit_hash']}"
             files[_path_key(row['path'])].append(item)
     if db.execute("SELECT 1 FROM sqlite_master WHERE name='archived_inputs'").fetchone():
+        versions = rows(db, 'SELECT * FROM artifact_versions')
+        named_ids = {f['id'] for f in versions} - {f['id'] for f in campaign_files(db, versions)}
         for row in rows(db, 'SELECT * FROM archived_inputs'):
+            if row['archive_id'] in named_ids:
+                continue
             value = {**json.loads(row['details']), 'archive_id': row['archive_id'], 'archive_member': row['member']}
             if value['availability'] == 'archived_unavailable':
                 value['archive_member'] = None
